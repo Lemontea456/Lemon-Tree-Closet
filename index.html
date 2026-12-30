@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>My Closet</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js"></script>
+<script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore-compat.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
@@ -122,10 +124,14 @@ img{max-width:100%;display:block}
 <div class="sheet" id="sheet" role="dialog" aria-modal="true"><div class="sheet-in" id="sheetIn"></div></div>
 
 <script>
-/* ===== Paste your two Supabase values here ===== */
-const SUPABASE_URL="https://loarwsexikxtfnnsralk.supabase.co";
-const SUPABASE_ANON_KEY="sb_publishable_IfjWzNr1h6TEVi6rgrwi_Q_RYGLHkvW";
-/* ================================================ */
+/* ===== Paste your Firebase config here (from Project settings > Your apps) ===== */
+const FIREBASE_CONFIG={
+  apiKey:"AIzaSyCp5IMQqnlU7Hdl_whOcBF2923DUWA3bkU",
+  authDomain:"my-closet-bedca.firebaseapp.com",
+  projectId:"my-closet-bedca",
+  appId:"1:1026434182448:web:9a1b52a92e4c42c579ecf5"
+};
+/* ============================================================================ */
 const CATS=[
  {key:"tops",name:"Tops",subs:["T-Shirts","Hoodies","Shirts","Sweaters","Jackets"]},
  {key:"bottoms",name:"Bottoms",subs:["Jeans","Sports Pants","Leggings","Skirts"]},
@@ -217,7 +223,7 @@ function render(){
   document.getElementById("fab").style.display=chrome?"":"none";
   document.getElementById("tabs").style.display=chrome?"":"none";
   if(S.fatal){app.innerHTML=topBar("My Closet")+`<div class="msg">${S.fatal}</div>`;return}
-  if(!S.session){app.innerHTML=S.authChecked||S.auth.mode==="recovery"?viewLogin():topBar("My Closet")+`<div class="msg">Loading...</div>`;return}
+  if(!S.session){app.innerHTML=S.authChecked?viewLogin():topBar("My Closet")+`<div class="msg">Loading...</div>`;return}
   if(!S.ready.items||!S.ready.outfits){app.innerHTML=topBar("My Closet")+`<div class="msg">Loading your closet...</div>`;return}
   if(S.tab==="outfits"){app.innerHTML=viewOutfits();return}
   const v=S.view;
@@ -391,43 +397,36 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&E)closeSheet()});
 /* ---------- login screens ---------- */
 function viewLogin(){
   const A=S.auth,m=A.mode;
-  const title=m==="forgot"?"Reset password":m==="recovery"?"Set a new password":"My Closet";
-  const sub=m==="forgot"?"We’ll email you a link to set a new password.":m==="recovery"?"Choose a password with at least 8 characters.":"Sign in to see your closet.";
-  return `<div class="login"><h1>${title}</h1><p class="sub">${sub}</p>
+  return `<div class="login"><h1>${m==="forgot"?"Reset password":"My Closet"}</h1><p class="sub">${m==="forgot"?"We’ll email you a link to set a new password.":"Sign in to see your closet."}</p>
   <form id="authForm" novalidate>
    <div class="fields">
-    ${m!=="recovery"?`<div class="field"><label for="a-email">Email</label><input id="a-email" type="email" autocomplete="username" value="${esc(S.authEmail)}" required></div>`:""}
-    ${m!=="forgot"?`<div class="field"><label for="a-pass">Password</label><input id="a-pass" type="password" autocomplete="${m==="recovery"?"new-password":"current-password"}" required></div>`:""}
+    <div class="field"><label for="a-email">Email</label><input id="a-email" type="email" autocomplete="username" value="${esc(S.authEmail)}" required></div>
+    ${m!=="forgot"?`<div class="field"><label for="a-pass">Password</label><input id="a-pass" type="password" autocomplete="current-password" required></div>`:""}
    </div>
    ${A.err?`<p class="err">${esc(A.err)}</p>`:""}${A.msg?`<p class="note">${esc(A.msg)}</p>`:""}
-   <button class="save" type="submit" ${A.busy?"disabled":""}>${A.busy?"Please wait...":m==="forgot"?"Send reset link":m==="recovery"?"Save new password":"Sign in"}</button>
+   <button class="save" type="submit" ${A.busy?"disabled":""}>${A.busy?"Please wait...":m==="forgot"?"Send reset link":"Sign in"}</button>
   </form>
-  ${m==="login"?`<button class="linkbtn" data-act="authMode" data-mode="forgot">Forgot password?</button>`:m==="forgot"?`<button class="linkbtn" data-act="authMode" data-mode="login">Back to sign in</button>`:""}</div>`;
+  ${m==="login"?`<button class="linkbtn" data-act="authMode" data-mode="forgot">Forgot password?</button>`:`<button class="linkbtn" data-act="authMode" data-mode="login">Back to sign in</button>`}</div>`;
 }
 document.addEventListener("submit",async e=>{
   if(e.target.id!=="authForm")return;e.preventDefault();
   const f=e.target,m=S.auth.mode;
-  const em=(f.querySelector("#a-email")||{}).value,pw=(f.querySelector("#a-pass")||{}).value||"";
-  if(em!==undefined)S.authEmail=em.trim();
+  S.authEmail=(f.querySelector("#a-email").value||"").trim();const pw=(f.querySelector("#a-pass")||{}).value||"";
   S.auth={mode:m,busy:true};render();
   try{
     if(m==="login"){
       if(!S.authEmail||!pw)throw {friendly:"Enter your email and password."};
-      const r=await sb.auth.signInWithPassword({email:S.authEmail,password:pw});
-      if(r.error)throw {friendly:/invalid/i.test(r.error.message)?"Wrong email or password.":r.error.message};
-    }else if(m==="forgot"){
-      if(!S.authEmail)throw {friendly:"Enter your email."};
-      const r=await sb.auth.resetPasswordForEmail(S.authEmail,{redirectTo:location.origin+location.pathname});
-      if(r.error)throw {friendly:r.error.message};
-      S.auth={mode:"login",msg:"If that email has an account, a reset link is on its way."};render();
+      await auth.signInWithEmailAndPassword(S.authEmail,pw);
     }else{
-      if(pw.length<8)throw {friendly:"Use at least 8 characters."};
-      const r=await sb.auth.updateUser({password:pw});
-      if(r.error)throw {friendly:r.error.message};
-      S.auth={mode:"login"};const s=(await sb.auth.getSession()).data.session;
-      if(s)start(s);else{S.auth.msg="Password saved. Sign in with it now.";render()}
+      if(!S.authEmail)throw {friendly:"Enter your email."};
+      await auth.sendPasswordResetEmail(S.authEmail).catch(err=>{if(err&&err.code!=="auth/user-not-found")throw err});
+      S.auth={mode:"login",msg:"If that email has an account, a reset link is on its way."};render();
     }
-  }catch(err){S.auth={mode:m,err:(err&&err.friendly)||"Couldn’t reach the server. Check your connection and try again."};render()}
+  }catch(err){
+    const c=err&&err.code||"";
+    const msg=err&&err.friendly||(/invalid-credential|wrong-password|user-not-found|invalid-email/.test(c)?"Wrong email or password.":/too-many-requests/.test(c)?"Too many tries. Wait a few minutes and try again.":"Couldn’t reach the server. Check your connection and try again.");
+    S.auth={mode:m,err:msg};render();
+  }
 });
 
 /* ---------- account sheet ---------- */
@@ -440,51 +439,70 @@ function sheetAccount(){
   ${E.status?`<p class="note" style="margin-top:12px">${esc(E.status)}</p>`:""}`;
 }
 async function refresh(){E.busy=true;E.status="";renderSheet();try{await loadAll();E.status="Up to date."}catch(e){E.status="Couldn’t refresh. Check your connection."}if(E&&E.kind==="account"){E.busy=false;renderSheet()}}
-async function signOut(){closeSheet();await sb.auth.signOut()}
+async function signOut(){closeSheet();await auth.signOut()}
 
-/* ---------- Supabase storage ---------- */
-const CONFIGURED=!SUPABASE_URL.startsWith("PASTE")&&!SUPABASE_ANON_KEY.startsWith("PASTE");
-const sb=CONFIGURED&&window.supabase?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY):null;
-const COLS={items:["name","cat","sub","color","brand","season","notes","photo","closet_id"],outfits:["name","occasion","notes","items","closet_id"]};
-const DATA={items:[],outfits:[],closets:[]};const listeners={};let signedAt=0,started=false;
-const uuid=()=>crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
+/* ---------- Firebase storage ---------- */
+const CONFIGURED=!Object.values(FIREBASE_CONFIG).some(v=>!v||String(v).startsWith("PASTE"));
+let auth=null,fs=null;
+if(CONFIGURED&&window.firebase){try{firebase.initializeApp(FIREBASE_CONFIG);auth=firebase.auth();fs=firebase.firestore()}catch(e){}}
+const COLS={items:["name","cat","sub","color","brand","season","notes","photo","closet_id"],outfits:["name","occasion","notes","items","closet_id"],closets:["name"]};
+const DATA={items:[],outfits:[],closets:[]};const listeners={};let started=false;
 const pick=(name,d)=>{const r={};for(const k of COLS[name])if(k in d)r[k]=d[k];return r};
-const fromRow=r=>{const {id,user_id,created_at,...rest}=r;return {id,...rest,created:Date.parse(created_at)||0}};
-const check=res=>{if(res.error)throw res.error;return res.data};
+const col=name=>fs.collection(`users/${S.uid}/${name}`);
+const fromDoc=d=>({id:d.id,...d.data()});
 function notify(name){(listeners[name]||[]).forEach(f=>f({docs:DATA[name].map(r=>({id:r.id,data:()=>{const {id,...x}=r;return x}}))}))}
-async function signPhotos(paths,force){
-  const need=[...new Set(force?paths:paths.filter(p=>!URLS[p]))];
-  for(let i=0;i<need.length;i+=100){
-    const data=check(await sb.storage.from("photos").createSignedUrls(need.slice(i,i+100),604800));
-    data.forEach(d=>{if(d.signedUrl)URLS[d.path]=d.signedUrl});
-  }
+async function dbInsert(name,d){const row={...pick(name,d),created:Date.now()};const ref=await col(name).add(row);return {id:ref.id,...row}}
+async function dbUpdate(name,id,d){const ch=pick(name,d);await col(name).doc(id).update(ch);const cur=DATA[name].find(r=>r.id===id)||{id};return {...cur,...ch}}
+async function dbDelete(name,id){await col(name).doc(id).delete()}
+
+/* photo cache on this device, so each photo downloads once */
+let PDB=null;
+function photoDB(){if(PDB)return PDB;PDB=new Promise(res=>{try{const r=indexedDB.open("closet-photos",1);r.onupgradeneeded=()=>r.result.createObjectStore("p");r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});return PDB}
+async function cacheGet(id){const d=await photoDB();if(!d)return null;return new Promise(res=>{try{const q=d.transaction("p").objectStore("p").get(id);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)}catch(e){res(null)}})}
+async function cachePut(id,v){const d=await photoDB();if(!d)return;try{d.transaction("p","readwrite").objectStore("p").put(v,id)}catch(e){}}
+async function cacheDel(id){const d=await photoDB();if(!d)return;try{d.transaction("p","readwrite").objectStore("p").delete(id)}catch(e){}}
+async function loadPhotos(ids){
+  const need=[...new Set(ids)].filter(id=>id&&!URLS[id]);
+  await Promise.all(need.map(async id=>{
+    let v=await cacheGet(id);
+    if(!v){try{const s=await col("photos").doc(id).get();v=s.exists?s.data().data:null;if(v)cachePut(id,v)}catch(e){}}
+    if(v)URLS[id]=v;
+  }));
+}
+const readURL=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(b)});
+async function toSmallDataURL(blob){
+  try{
+    const url=URL.createObjectURL(blob);const img=new Image();img.src=url;await img.decode();URL.revokeObjectURL(url);
+    for(const [max,q] of [[1000,.8],[900,.7],[800,.6],[700,.55],[600,.5]]){
+      const r=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));
+      const cv=document.createElement("canvas");cv.width=Math.round(img.naturalWidth*r);cv.height=Math.round(img.naturalHeight*r);
+      const cx=cv.getContext("2d");cx.fillStyle="#fff";cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(img,0,0,cv.width,cv.height);
+      const d=cv.toDataURL("image/jpeg",q);if(d.length<700000)return d;
+    }
+  }catch(e){}
+  const d=await readURL(blob);if(d.length<900000)return d;
+  throw {friendly:"This photo is too large. Try a different photo."};
 }
 async function loadAll(){
-  const [it,of,cl]=await Promise.all([sb.from("items").select("*").order("created_at",{ascending:false}),sb.from("outfits").select("*").order("created_at",{ascending:false}),sb.from("closets").select("*").order("created_at",{ascending:true})]);
-  DATA.items=check(it).map(fromRow);DATA.outfits=check(of).map(fromRow);DATA.closets=check(cl).map(fromRow);
-  if(!DATA.closets.length)DATA.closets=[fromRow(check(await sb.from("closets").insert({name:"My Closet"}).select().single()))];
+  const [it,of,cl]=await Promise.all(["items","outfits","closets"].map(n=>col(n).get()));
+  DATA.items=it.docs.map(fromDoc).sort(byNew);DATA.outfits=of.docs.map(fromDoc).sort(byNew);DATA.closets=cl.docs.map(fromDoc).sort((a,b)=>(a.created||0)-(b.created||0));
+  if(!DATA.closets.length)DATA.closets=[await dbInsert("closets",{name:"My Closet"})];
   const first=DATA.closets[0].id;
-  for(const t of ["items","outfits"]){if(DATA[t].some(r=>!r.closet_id)){check(await sb.from(t).update({closet_id:first}).is("closet_id",null));DATA[t].forEach(r=>{if(!r.closet_id)r.closet_id=first})}}
+  for(const t of ["items","outfits"])for(const r of DATA[t].filter(r=>!r.closet_id)){await col(t).doc(r.id).update({closet_id:first});r.closet_id=first}
   if(!DATA.closets.some(c=>c.id===S.closet)){let saved=null;try{saved=localStorage.getItem("closet.current."+S.uid)}catch(e){}S.closet=DATA.closets.some(c=>c.id===saved)?saved:first}
-  const force=Date.now()-signedAt>3*864e5;
-  await signPhotos(DATA.items.map(i=>i.photo).filter(Boolean),force);if(force)signedAt=Date.now();
   notify("items");notify("outfits");
+  await loadPhotos(DATA.items.map(i=>i.photo));
+  render();
 }
 const cloudDB={collection(path){const name=path.split("/").pop();return{
   onSnapshot(f){(listeners[name]=listeners[name]||[]).push(f);return()=>{}},
-  async add(d){const row=fromRow(check(await sb.from(name).insert(pick(name,d)).select().single()));DATA[name].unshift(row);notify(name);return{id:row.id}},
+  async add(d){const row=await dbInsert(name,d);DATA[name].unshift(row);notify(name);return{id:row.id}},
   doc(id){return{
-    async update(d){const row=fromRow(check(await sb.from(name).update(pick(name,d)).eq("id",id).select().single()));DATA[name]=DATA[name].map(r=>r.id===id?row:r);notify(name)},
-    async delete(){check(await sb.from(name).delete().eq("id",id));DATA[name]=DATA[name].filter(r=>r.id!==id);notify(name)}}}}}};
+    async update(d){const row=await dbUpdate(name,id,d);DATA[name]=DATA[name].map(r=>r.id===id?row:r);notify(name)},
+    async delete(){await dbDelete(name,id);DATA[name]=DATA[name].filter(r=>r.id!==id);notify(name)}}}}}};
 const cloudAssets={
-  async upload(blob){
-    const type=blob.type||"image/jpeg",ext=type.split("/")[1].replace("jpeg","jpg");
-    const path=`${S.uid}/${uuid()}.${ext}`;
-    check(await sb.storage.from("photos").upload(path,blob,{contentType:type,upsert:false}));
-    URLS[path]=check(await sb.storage.from("photos").createSignedUrl(path,604800)).signedUrl;
-    return{id:path};
-  },
-  async delete(path){check(await sb.storage.from("photos").remove([path]));delete URLS[path]}
+  async upload(blob){const data=await toSmallDataURL(blob);const ref=await col("photos").add({data,created:Date.now()});URLS[ref.id]=data;cachePut(ref.id,data);return{id:ref.id}},
+  async delete(id){await col("photos").doc(id).delete();delete URLS[id];cacheDel(id)}
 };
 
 /* ---------- closets ---------- */
@@ -508,56 +526,53 @@ async function addCloset(){
   const name=(document.getElementById("newCloset").value||"").trim();
   if(!name){E.err="Type a name for the new closet.";renderSheet();return}
   E.busy=true;E.err="";renderSheet();
-  try{const row=fromRow(check(await sb.from("closets").insert({name}).select().single()));DATA.closets.push(row);pickCloset(row.id)}
+  try{const row=await dbInsert("closets",{name});DATA.closets.push(row);pickCloset(row.id)}
   catch(e){E.busy=false;E.err="Couldn’t add the closet. Check your connection and try again.";renderSheet()}
 }
 async function saveRename(id){
   const name=(document.getElementById("rn").value||"").trim();
   if(!name){E.err="Name can’t be empty.";renderSheet();return}
   E.busy=true;renderSheet();
-  try{const row=fromRow(check(await sb.from("closets").update({name}).eq("id",id).select().single()));DATA.closets=DATA.closets.map(c=>c.id===id?row:c);E.renaming=null;E.busy=false;E.err="";renderSheet();render()}
+  try{await col("closets").doc(id).update({name});DATA.closets=DATA.closets.map(c=>c.id===id?{...c,name}:c);E.renaming=null;E.busy=false;E.err="";renderSheet();render()}
   catch(e){E.busy=false;E.err="Couldn’t rename. Check your connection and try again.";renderSheet()}
 }
 async function delCloset(){
   if(!E.confirmDel){E.confirmDel=true;renderSheet();return}
   E.busy=true;renderSheet();
   try{
-    const id=S.closet,photos=(S.allItems||[]).filter(i=>i.closet_id===id).map(i=>i.photo).filter(Boolean);
-    check(await sb.from("closets").delete().eq("id",id));
-    for(let i=0;i<photos.length;i+=100){await sb.storage.from("photos").remove(photos.slice(i,i+100))}
+    const id=S.closet,its=DATA.items.filter(r=>r.closet_id===id),ofs=DATA.outfits.filter(r=>r.closet_id===id);
+    for(const r of its){await dbDelete("items",r.id);if(r.photo)await cloudAssets.delete(r.photo).catch(()=>{})}
+    for(const r of ofs)await dbDelete("outfits",r.id);
+    await dbDelete("closets",id);
     DATA.closets=DATA.closets.filter(c=>c.id!==id);DATA.items=DATA.items.filter(r=>r.closet_id!==id);DATA.outfits=DATA.outfits.filter(r=>r.closet_id!==id);
     notify("items");notify("outfits");pickCloset(DATA.closets[0].id);
   }catch(e){E.busy=false;E.confirmDel=false;E.err="Couldn’t delete the closet. Check your connection and try again.";renderSheet()}
 }
 
 /* ---------- session ---------- */
-async function start(session){
-  S.session=session;S.uid=session.user.id;S.email=session.user.email;S.db=cloudDB;S.assets=cloudAssets;
+async function start(user){
+  S.session=user;S.uid=user.uid;S.email=user.email;S.db=cloudDB;S.assets=cloudAssets;
   S.auth={mode:"login"};S.fatal="";S.ready={items:false,outfits:false};render();
   if(!started){started=true;
     cloudDB.collection("items").onSnapshot(s=>{S.allItems=s.docs.map(d=>({id:d.id,...d.data()})).filter(i=>i.photo);S.ready.items=true;applyCloset();render()});
     cloudDB.collection("outfits").onSnapshot(s=>{S.allOutfits=s.docs.map(d=>({id:d.id,...d.data()}));S.ready.outfits=true;applyCloset();render()});
   }
-  try{await loadAll()}catch(e){const d=[e&&e.code,e&&e.message,e&&e.hint].filter(Boolean).join(" | ")||String(e);S.fatal="<b>Couldn’t load your closet</b>Check your connection and reload the page.<br><small style=\"display:block;margin-top:10px;word-break:break-word\">Details: "+esc(d)+"</small>";render()}
+  try{await loadAll()}catch(e){const d=[e&&e.code,e&&e.message].filter(Boolean).join(" | ")||String(e);S.fatal="<b>Couldn’t load your closet</b>Check your connection and reload the page.<br><small style=\"display:block;margin-top:10px;word-break:break-word\">Details: "+esc(d)+"</small>";render()}
 }
 function signedOut(){
-  S.session=null;S.items=[];S.outfits=[];S.allItems=[];S.allOutfits=[];S.closet=null;DATA.items=[];DATA.outfits=[];DATA.closets=[];for(const k in URLS)delete URLS[k];signedAt=0;
+  S.session=null;S.items=[];S.outfits=[];S.allItems=[];S.allOutfits=[];S.closet=null;DATA.items=[];DATA.outfits=[];DATA.closets=[];for(const k in URLS)delete URLS[k];
   S.tab="closet";S.view={name:"home"};S.authChecked=true;if(E)closeSheet();else render();
 }
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&S.session&&!E)loadAll().catch(()=>{})});
 
 /* ---------- boot ---------- */
 render();
-if(!CONFIGURED){S.fatal="<b>Setup not finished</b>Add your Supabase project URL and key at the top of index.html.";render()}
-else if(!sb){S.fatal="<b>Couldn’t load</b>Check your connection and reload the page.";render()}
+if(!CONFIGURED){S.fatal="<b>Setup not finished</b>Add your Firebase config at the top of index.html.";render()}
+else if(!auth){S.fatal="<b>Couldn’t load</b>Check your connection and reload the page.";render()}
 else{
-  sb.auth.onAuthStateChange((ev,session)=>{
-    if(ev==="PASSWORD_RECOVERY"){S.session=null;S.auth={mode:"recovery"};S.authChecked=true;render();return}
-    if(ev==="SIGNED_OUT"){signedOut();return}
-    if(S.auth.mode==="recovery")return;
-    if(session&&(!S.session||S.session.user.id!==session.user.id)){setTimeout(()=>start(session),0);return}
-    if(session)S.session=session;
-    if(ev==="INITIAL_SESSION"&&!session){S.authChecked=true;render()}
+  auth.onAuthStateChanged(user=>{
+    if(!user){if(S.session)signedOut();else{S.authChecked=true;render()}return}
+    if(!S.session||S.session.uid!==user.uid)start(user);
   });
 }
 </script>
