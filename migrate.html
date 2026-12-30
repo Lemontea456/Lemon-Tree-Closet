@@ -16,7 +16,9 @@ button{width:100%;height:48px;margin-top:18px;border:0;border-radius:12px;backgr
 <p>Copies your items, photos, outfits and closets from the old app storage to the new one. Run it once. Your old data is not changed.</p>
 <form id="f">
 <label for="em">Email</label><input id="em" type="email" autocomplete="username" required>
-<label for="op">Old password (the one you used before)</label><input id="op" type="password" autocomplete="current-password" required>
+<div id="oldbox"><label for="op">Old password (the one you used before)</label><input id="op" type="password" autocomplete="current-password">
+<button id="link" type="button" style="background:#fff;color:#2F5D50;border:1px solid #2F5D50;margin-top:10px">Forgot old password? Email me a sign-in link</button></div>
+<p id="oldok" class="ok" style="display:none;margin-top:12px">Signed in to the old storage by email link. No old password needed.</p>
 <label for="np">New password (the one you created in Firebase)</label><input id="np" type="password" autocomplete="new-password" required>
 <button id="go" type="submit">Start moving</button>
 </form>
@@ -32,6 +34,17 @@ const FIREBASE_CONFIG={
   appId:"1:1026434182448:web:9a1b52a92e4c42c579ecf5"
 };
 const logEl=document.getElementById("log");
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+let oldSession=null;
+sb.auth.getSession().then(r=>{oldSession=r.data&&r.data.session;if(oldSession){document.getElementById("oldbox").style.display="none";document.getElementById("oldok").style.display="block";document.getElementById("em").value=oldSession.user.email||""}});
+sb.auth.onAuthStateChange((ev,s)=>{if(s&&!oldSession){oldSession=s;document.getElementById("oldbox").style.display="none";document.getElementById("oldok").style.display="block";document.getElementById("em").value=s.user.email||""}});
+document.getElementById("link").addEventListener("click",async()=>{
+  const email=document.getElementById("em").value.trim();logEl.textContent="";
+  if(!email){log("Type your email first.","bad");return}
+  const r=await sb.auth.signInWithOtp({email,options:{shouldCreateUser:false,emailRedirectTo:location.origin+location.pathname}});
+  if(r.error)log("Couldn’t send the link: "+r.error.message,"bad");
+  else log("Check your email for a sign-in link from Supabase and open it on this computer. It brings you back here, signed in.","ok");
+});
 const log=(t,c)=>{const d=document.createElement("div");if(c)d.className=c;d.textContent=t;logEl.appendChild(d)};
 const readURL=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(b)});
 async function small(blob){
@@ -48,8 +61,7 @@ document.getElementById("f").addEventListener("submit",async e=>{
   const email=document.getElementById("em").value.trim(),op=document.getElementById("op").value,np=document.getElementById("np").value;
   try{
     log("1. Signing in to the old storage...");
-    const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
-    const si=await sb.auth.signInWithPassword({email,password:op});
+    const si=oldSession?{error:null}:(op?await sb.auth.signInWithPassword({email,password:op}):{error:{message:"Invalid: no old password"}});
     if(si.error)throw new Error(/invalid/i.test(si.error.message)?"Old password or email is wrong.":"Old storage: "+si.error.message+". If it says the project is paused, restore it in Supabase first.");
     const closets=chk(await sb.from("closets").select("*").order("created_at")),items=chk(await sb.from("items").select("*")),outfits=chk(await sb.from("outfits").select("*"));
     log(`   Found ${closets.length} closets, ${items.length} items, ${outfits.length} outfits.`);
